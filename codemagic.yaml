@@ -1,3 +1,4 @@
+# Tesham HD | TestFlight v2
 workflows:
   ios-check:
     name: Tesham HD • Проверка на симуляторе
@@ -6,18 +7,8 @@ workflows:
     environment:
       xcode: latest
     scripts:
-      - &configure_bot
-        name: Проверить публичный адрес бота, если он подключён
-        script: |
-          set -eu
-          if [ -f ci/configure-bot.py ]; then
-            python3 ci/configure-bot.py
-          elif [ -n "${TESHAM_BOT_URL:-}" ]; then
-            echo "Задан TESHAM_BOT_URL, но в этой версии нет ci/configure-bot.py" >&2
-            exit 1
-          fi
-      - name: Проверить проект, запустить XCTest, сохранить снимок экрана
-        script: bash ci/test.sh
+      - 'if [ -f ci/configure-bot.py ]; then python3 ci/configure-bot.py; elif [ -n "${TESHAM_BOT_URL:-}" ]; then echo "Missing ci/configure-bot.py" >&2; exit 1; fi'
+      - 'bash ci/test.sh'
     artifacts:
       - build/TeshamHD-Home.png
       - build/TeshamHD-Simulator.zip
@@ -28,22 +19,31 @@ workflows:
     name: Tesham HD • Подписанный IPA
     instance_type: mac_mini_m2
     max_build_duration: 40
-    environment: &signed_environment
+    environment:
       xcode: latest
       ios_signing:
         distribution_type: app_store
         bundle_identifier: app.tesham.hd
-    scripts: &signed_scripts
-      - *configure_bot
-      - name: Установить номер сборки
-        script: |
-          set -eu
-          # Общий счётчик проекта, чтобы номера разных сценариев не совпадали.
-          xcrun agvtool new-version -all "$PROJECT_BUILD_NUMBER"
-      - name: Применить профили подписи
-        script: xcode-project use-profiles
-      - name: Собрать архив Release и экспортировать IPA
-        script: |
-          xcode-project build-ipa --project "$CM_BUILD_DIR/TeshamHD.xcodeproj" --scheme "TeshamHD"
-      - name: Проверить подпись приложения в IPA
-        script: |
+    scripts:
+      - 'if [ -f ci/configure-bot.py ]; then python3 ci/configure-bot.py; elif [ -n "${TESHAM_BOT_URL:-}" ]; then echo "Missing ci/configure-bot.py" >&2; exit 1; fi'
+      - 'xcrun agvtool new-version -all "${PROJECT_BUILD_NUMBER:?}"'
+      - 'xcode-project use-profiles'
+      - 'xcode-project build-ipa --project "$CM_BUILD_DIR/TeshamHD.xcodeproj" --scheme "TeshamHD"'
+      - 'set -eu; set -- build/ios/ipa/*.ipa; test "$#" -eq 1; test -s "$1"; ditto -x -k "$1" build/verify'
+      - 'codesign --verify --deep --strict --verbose=2 build/verify/Payload/TeshamHD.app'
+      - 'set -eu; cd build/verify/Payload/TeshamHD.app; field() { /usr/libexec/PlistBuddy -c "Print :$1" Info.plist; }; number=$(field CFBundleVersion); echo "IPA $(field CFBundleIdentifier) — $(field CFBundleShortVersionString) ($number)"; test "$number" = "$PROJECT_BUILD_NUMBER"'
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
+
+  ios-testflight:
+    name: Tesham HD • Загрузить в TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 50
+    integrations:
+      app_store_connect: TeshamHD
+    environment:
+      xcode: latest
+      ios_signing:
+        distribution_type: app_store
