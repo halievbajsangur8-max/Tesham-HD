@@ -36,7 +36,6 @@ workflows:
       - build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
       - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
-
   ios-testflight:
     name: Tesham HD • Загрузить в TestFlight
     instance_type: mac_mini_m2
@@ -47,3 +46,21 @@ workflows:
       xcode: latest
       ios_signing:
         distribution_type: app_store
+        bundle_identifier: app.tesham.hd
+    scripts:
+      - 'if [ -f ci/configure-bot.py ]; then python3 ci/configure-bot.py; fi'
+      - 'xcrun agvtool new-version -all "$PROJECT_BUILD_NUMBER"'
+      - xcode-project use-profiles
+      - xcode-project build-ipa --project TeshamHD.xcodeproj --scheme TeshamHD
+      - 'set -e; set -- build/ios/ipa/*.ipa; test "$#" -eq 1; test -s "$1"; ditto -x -k "$1" build/verify'
+      - codesign --verify --deep --strict build/verify/Payload/TeshamHD.app
+      - 'test "$(plutil -extract CFBundleVersion raw build/verify/Payload/TeshamHD.app/Info.plist)" = "$PROJECT_BUILD_NUMBER"'
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_app_store: false
+ 
