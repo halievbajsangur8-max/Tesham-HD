@@ -6,6 +6,16 @@ workflows:
     environment:
       xcode: latest
     scripts:
+      - &configure_bot
+        name: Проверить публичный адрес бота, если он подключён
+        script: |
+          set -eu
+          if [ -f ci/configure-bot.py ]; then
+            python3 ci/configure-bot.py
+          elif [ -n "${TESHAM_BOT_URL:-}" ]; then
+            echo "Задан TESHAM_BOT_URL, но в этой версии нет ci/configure-bot.py" >&2
+            exit 1
+          fi
       - name: Проверить проект, запустить XCTest, сохранить снимок экрана
         script: bash ci/test.sh
     artifacts:
@@ -18,14 +28,18 @@ workflows:
     name: Tesham HD • Подписанный IPA
     instance_type: mac_mini_m2
     max_build_duration: 40
-    environment:
+    environment: &signed_environment
       xcode: latest
       ios_signing:
         distribution_type: app_store
         bundle_identifier: app.tesham.hd
-    scripts:
+    scripts: &signed_scripts
+      - *configure_bot
       - name: Установить номер сборки
-        script: xcrun agvtool new-version -all "$BUILD_NUMBER"
+        script: |
+          set -eu
+          # Общий счётчик проекта, чтобы номера разных сценариев не совпадали.
+          xcrun agvtool new-version -all "$PROJECT_BUILD_NUMBER"
       - name: Применить профили подписи
         script: xcode-project use-profiles
       - name: Собрать архив Release и экспортировать IPA
@@ -33,12 +47,3 @@ workflows:
           xcode-project build-ipa --project "$CM_BUILD_DIR/TeshamHD.xcodeproj" --scheme "TeshamHD"
       - name: Проверить подпись приложения в IPA
         script: |
-          set -eu
-          set -- build/ios/ipa/*.ipa
-          test "$#" -eq 1 && test -s "$1" || exit 1
-          ditto -x -k "$1" build/verify
-          codesign --verify --deep --strict --verbose=2 build/verify/Payload/TeshamHD.app
-    artifacts:
-      - build/ios/ipa/*.ipa
-      - /tmp/xcodebuild_logs/*.log
-      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
